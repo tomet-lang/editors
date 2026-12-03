@@ -1,0 +1,35 @@
+::kind(writ)
+
+=[ Writ: workspace root ]
+
+Rules the editors repository obeys.
+
+Only the author edits this file. An agent that finds a rule in its way
+proposes an edit here and stops. It does not work around the rule, and it
+does not relax the rule to fit the change it wanted to make.
+
+==[ crate-layering ]
+
+@rule(crate-layering){
+  guard: (twrit: layers)
+
+  layers: (
+    0: ("lsp", "zed")
+  )
+}
+
+Every workspace member belongs to exactly one layer, and depends only on
+layers strictly below its own. Same-layer dependencies are allowed;
+upward ones are not.
+
+Layer 0 holds the language server (`tomet-lsp`) and the Zed extension
+(`tomet-zed`), which depend on nothing in this workspace.
+
+==[ tmtroot-output-not-edited ]
+
+@rule(tmtroot-output-not-edited){
+  guard: (runs: "just docs-check")
+}
+
+A file exported from @dir(tmtroot/) is generated. Do not hand-edit it. Edit
+the source and re-export.
