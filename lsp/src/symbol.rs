@@ -1,12 +1,12 @@
 use lsp_types::{DocumentSymbol, SymbolKind};
-use tomet_ast::{Block, Connect, Declaration, ElementView, Inline, Interpolation, List, ListItem};
+use tomet_ast::{Attribute, Block, Connect, ElementView, Expression, Inline, List, ListItem};
 use tomet_semantics::{ElementKind, classify_std_lenient, heading_level};
 
 use crate::position::TextPositions;
 
 /// Provides document symbols for outline navigation in the editor.
 pub fn document_symbols_for(text: &str) -> Vec<DocumentSymbol> {
-    let Ok(doc) = tomet_ast_parser::parse_file(text) else {
+    let Ok(doc) = tomet_ast_parser::parse_document(text) else {
         return Vec::new();
     };
 
@@ -63,8 +63,8 @@ fn collect_block_symbols(
             }
         }
         Block::List(list) => collect_list_symbol(positions, list, symbols),
-        Block::Interp(interp) => collect_interp_symbol(positions, interp, symbols),
-        Block::Hole(_) | Block::TypeSeat(_) => {}
+        Block::Expr(expr) => collect_interp_symbol(positions, expr, symbols),
+        Block::Hole(_) | Block::TypeSlot(_) => {}
     }
 }
 
@@ -166,7 +166,7 @@ fn collect_element_symbol(
 
 fn collect_declaration_symbol(
     positions: &TextPositions<'_>,
-    declaration: &Declaration,
+    declaration: &Attribute,
     symbols: &mut Vec<DocumentSymbol>,
 ) {
     let range = positions.range(&declaration.span);
@@ -210,7 +210,7 @@ fn collect_connect_symbol(
 
 fn collect_interp_symbol(
     positions: &TextPositions<'_>,
-    interp: &Interpolation,
+    interp: &Expression,
     symbols: &mut Vec<DocumentSymbol>,
 ) {
     let range = positions.range(&interp.span);
@@ -234,7 +234,7 @@ fn collect_inline_symbols(
 ) {
     match inline {
         Inline::Element(el) => collect_element_symbol(positions, el.as_view(), symbols),
-        Inline::Interp(interp) => collect_interp_symbol(positions, interp, symbols),
+        Inline::Expr(expr) => collect_interp_symbol(positions, expr, symbols),
         _ => {}
     }
 }
@@ -263,8 +263,8 @@ pub(crate) fn extract_blocks_text(blocks: &[Block]) -> String {
                     out.push_str(&extract_blocks_text(&item.content));
                 }
             }
-            Block::Interp(_) => out.push_str("{$ ... }"),
-            Block::TypeSeat(seat) => out.push_str(&seat.to_string()),
+            Block::Expr(_) => out.push_str("{$ ... }"),
+            Block::TypeSlot(slot) => out.push_str(&slot.to_string()),
             Block::Hole(_) => {}
         }
     }
@@ -284,8 +284,8 @@ pub(crate) fn extract_inlines_text(inlines: &[Inline]) -> String {
             }
             Inline::LineBreak(_) => out.push(' '),
             Inline::Element(el) => out.push_str(&format!("@{}", el.name)),
-            Inline::Interp(_) => out.push_str("{$ ... }"),
-            Inline::TypeSeat(seat) => out.push_str(&seat.to_string()),
+            Inline::Expr(_) => out.push_str("{$ ... }"),
+            Inline::TypeSlot(slot) => out.push_str(&slot.to_string()),
             Inline::Hole(_) => {}
         }
     }

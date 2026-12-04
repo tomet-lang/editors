@@ -1,13 +1,13 @@
 //! Provides folding ranges for sections, blocks, and comments in the editor.
 
 use lsp_types::{FoldingRange, FoldingRangeKind};
-use tomet_ast::{Block, Group, List};
+use tomet_ast::{Block, List, MetaGroup};
 use tomet_position::LineIndex;
 use tomet_span::Span;
 
 /// Computes folding ranges for the given document text.
 pub fn folding_ranges_for(text: &str) -> Vec<FoldingRange> {
-    let Ok(doc) = tomet_ast_parser::parse_file(text) else {
+    let Ok(doc) = tomet_ast_parser::parse_document(text) else {
         return Vec::new();
     };
 
@@ -72,7 +72,7 @@ fn collect_block_folding_ranges(
                 });
             }
 
-            if let Some(val) = &el.data.value {
+            if let Some(val) = &el.data.meta {
                 collect_element_value_folding_ranges(index, val, ranges);
             }
             // What the element holds folds on its own too: a section or a
@@ -83,9 +83,9 @@ fn collect_block_folding_ranges(
         }
         Block::Paragraph(_) => {}
         Block::List(list) => collect_list_folding_ranges(index, list, ranges),
-        Block::Interp(interp) => {
-            let start_line = line0(index, interp.span.start);
-            let end_line = span_end_line(index, &interp.span);
+        Block::Expr(expr) => {
+            let start_line = line0(index, expr.span.start);
+            let end_line = span_end_line(index, &expr.span);
 
             if end_line > start_line {
                 ranges.push(FoldingRange {
@@ -98,7 +98,7 @@ fn collect_block_folding_ranges(
                 });
             }
         }
-        Block::Hole(_) | Block::TypeSeat(_) => {}
+        Block::Hole(_) | Block::TypeSlot(_) => {}
     }
 }
 
@@ -118,7 +118,7 @@ fn collect_list_folding_ranges(index: &LineIndex<'_>, list: &List, ranges: &mut 
     }
 
     for item in &list.items {
-        if let Some(val) = &item.data.value {
+        if let Some(val) = &item.data.meta {
             collect_element_value_folding_ranges(index, val, ranges);
         }
         for child in &item.content {
@@ -132,10 +132,10 @@ fn collect_list_folding_ranges(index: &LineIndex<'_>, list: &List, ranges: &mut 
 
 fn collect_element_value_folding_ranges(
     index: &LineIndex<'_>,
-    val: &Group,
+    val: &MetaGroup,
     ranges: &mut Vec<FoldingRange>,
 ) {
-    let Group(entries) = val;
+    let MetaGroup(entries) = val;
     for entry in entries {
         match entry {
             tomet_ast::Entry::Element(child) => {
@@ -151,7 +151,7 @@ fn collect_element_value_folding_ranges(
                         collapsed_text: None,
                     });
                 }
-                if let Some(child_val) = &child.data.value {
+                if let Some(child_val) = &child.data.meta {
                     collect_element_value_folding_ranges(index, child_val, ranges);
                 }
             }
@@ -172,9 +172,9 @@ fn block_end_line(index: &LineIndex<'_>, block: &Block) -> u32 {
         Block::Element(el) => span_end_line(index, &el.span),
         Block::Paragraph(p) => span_end_line(index, &p.span),
         Block::List(list) => span_end_line(index, &list.span),
-        Block::Interp(interp) => span_end_line(index, &interp.span),
+        Block::Expr(expr) => span_end_line(index, &expr.span),
         Block::Hole(hole) => span_end_line(index, &hole.span),
-        Block::TypeSeat(seat) => span_end_line(index, &seat.span),
+        Block::TypeSlot(slot) => span_end_line(index, &slot.span),
     }
 }
 

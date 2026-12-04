@@ -86,7 +86,7 @@ impl Workspace {
         };
         let vault = self.vault_for(path);
         if is_ctmt_path(path) {
-            let Ok(parsed) = cotomet::parse_file_with_expressions(&text) else {
+            let Ok(parsed) = cotomet::parse_document_with_expressions(&text) else {
                 return Vec::new();
             };
             let bindings = vault.bindings(&parsed);
@@ -879,10 +879,10 @@ mod tests {
         assert_eq!(d.wait(start + Duration::from_millis(600)), None);
     }
 
-    /// A type seat is the blueprint's: in another document the editor marks the seat itself.
+    /// A type slot is the blueprint's: in another document the editor marks the slot itself.
     #[test]
-    fn a_type_seat_outside_a_blueprint_is_marked_at_the_seat() {
-        let root = vault("seat-outside", "::kind(config)\n", &[]);
+    fn a_type_slot_outside_a_blueprint_is_marked_at_the_slot() {
+        let root = vault("slot-outside", "::kind(config)\n", &[]);
         let path = root.join("a.tmt");
         let mut ws = Workspace::new();
         ws.set_buffer(
@@ -895,7 +895,7 @@ mod tests {
         assert!(
             diags[0]
                 .message
-                .contains("type seats belong in a blueprint")
+                .contains("type slots belong in a blueprint")
         );
         assert_eq!(diags[0].range.start, lsp_types::Position::new(2, 11));
         assert_eq!(diags[0].range.end, lsp_types::Position::new(2, 33));
@@ -903,7 +903,7 @@ mod tests {
     }
 
     #[test]
-    fn a_type_seat_in_a_blueprint_is_marked_only_when_it_is_not_a_type() {
+    fn a_type_slot_in_a_blueprint_is_marked_only_when_it_is_not_a_type() {
         let root = vault("seat-blueprint", "::kind(config)\n", &[]);
         let path = root.join("note.blueprint.tmt");
         let blueprint =

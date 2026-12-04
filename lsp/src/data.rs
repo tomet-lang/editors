@@ -35,7 +35,7 @@ pub fn request_is_for_data(params: &serde_json::Value) -> bool {
 /// underlined at their locations in the source text.
 pub fn data_diagnostics_for(text: &str) -> Vec<Diagnostic> {
     let positions = TextPositions::new(text);
-    let parsed = match cotomet::parse_file_with_expressions(text) {
+    let parsed = match cotomet::parse_document_with_expressions(text) {
         Ok(parsed) => parsed,
         Err(err) => {
             return vec![Diagnostic {
@@ -57,12 +57,12 @@ pub fn data_diagnostics_for(text: &str) -> Vec<Diagnostic> {
         .header
         .iter()
         .filter_map(|d| {
-            tomet_declaration::Declaration::from_ast(d)
+            tomet_attribute::Attribute::from_ast(d)
                 .map(|decl| tomet_validator::Declared::new(decl, d.span))
         })
         .collect();
     let mut decl_diagnostics = Vec::new();
-    tomet_validator::check_ctmt_declarations(&declared, &mut decl_diagnostics);
+    tomet_validator::check_ctmt_attributes(&declared, &mut decl_diagnostics);
 
     for d in &decl_diagnostics {
         out.push(Diagnostic {
@@ -78,7 +78,7 @@ pub fn data_diagnostics_for(text: &str) -> Vec<Diagnostic> {
         });
     }
 
-    if let Err(errors) = cotomet_eval::eval_file(parsed, text, &[]) {
+    if let Err(errors) = cotomet_eval::eval_document(parsed, text, &[]) {
         for err in errors {
             if header_spans
                 .iter()

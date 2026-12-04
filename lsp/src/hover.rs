@@ -1,18 +1,18 @@
-use tomet_semantics::DeclKind;
+use tomet_semantics::AttributeKind;
 
 use lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind, Position, Range, Uri};
-use tomet_ast::{Declaration, Element, File, InterpExpr, Tuple, Value};
+use tomet_ast::{Attribute, Document, Element, Expr, Tuple, Value};
 use tomet_eval::evaluate;
 use tomet_expr::{DocRef, EvalContext, EvalValue, MemoryResolver};
 use tomet_scalar::Scalar;
 use tomet_semantics::{
-    Bindings, ElementKind, LoadedVocabularies, TupleView, declaration_args_view_in,
+    Bindings, ElementKind, LoadedVocabularies, TupleView, attribute_args_view_in,
     element_args_view, element_args_view_in, heading_level,
 };
 use tomet_span::Span;
 use tomet_spelling::scalar_spelling;
 use tomet_tree::{
-    ValueExt, for_each_declaration, for_each_element, for_each_interpolation, for_each_list_item,
+    ValueExt, for_each_attribute, for_each_element, for_each_expr, for_each_list_item,
 };
 
 use crate::format::resolve_effective_config;
@@ -22,7 +22,7 @@ use crate::symbol::list_item_marker_text;
 /// What an expression comes to, for a hover: given the document it is written
 /// in, and the expression.
 pub type Evaluate<'a> =
-    &'a dyn Fn(&File, &tomet_ast::InterpExpr) -> Result<EvalValue, tomet_expr::EvalError>;
+    &'a dyn Fn(&Document, &tomet_ast::Expr) -> Result<EvalValue, tomet_expr::EvalError>;
 
 /// Provides hover information for the symbol under the cursor, from the text
 /// alone.
@@ -32,7 +32,7 @@ pub type Evaluate<'a> =
 /// against the vocabularies tomet carries alone. A document that has a vault is
 /// better served by [`hover_in`], with the vault's bindings and evaluation.
 pub fn hover_for(text: &str, pos: Position, uri: Option<&Uri>) -> Option<Hover> {
-    let doc = tomet_ast_parser::parse_file(text).ok()?;
+    let doc = tomet_ast_parser::parse_document(text).ok()?;
     let config = resolve_effective_config(&doc, uri);
     let bindings = LoadedVocabularies::default().bindings_for(&doc);
     hover_in(text, &doc, &bindings, pos, &|doc, expr| {
@@ -45,7 +45,7 @@ pub fn hover_for(text: &str, pos: Position, uri: Option<&Uri>) -> Option<Hover> 
 /// `::use(node-graph, as: ng)` is `node-graph.node`) and `evaluate` what an expression comes to.
 pub fn hover_in(
     text: &str,
-    doc: &File,
+    doc: &Document,
     bindings: &Bindings,
     pos: Position,
     evaluate: Evaluate<'_>,
@@ -54,7 +54,7 @@ pub fn hover_in(
     let offset = positions.offset(pos);
 
     struct HoverFinder<'a> {
-        doc: &'a File,
+        doc: &'a Document,
         bindings: &'a Bindings,
         evaluate: Evaluate<'a>,
         text: &'a str,
@@ -151,9 +151,9 @@ pub fn hover_in(
     });
     for_each_element(doc, |el| finder.visit(el));
 
-    // An interpolation is not an element, so the walk above never meets it.
+    // An expression is not an element, so the walk above never meets it.
     // It is a leaf, hence the innermost thing under the cursor.
-    for_each_interpolation(doc, |interp| {
+    for_each_expr(doc, |interp| {
         if span_contains(&interp.span, offset) {
             finder.best_match = Some(macro_result_hover(
                 &positions,
@@ -165,8 +165,8 @@ pub fn hover_in(
         }
     });
 
-    // A declaration is not an element either; it is a block of its own.
-    for_each_declaration(doc, |declaration| {
+    // An attribute is not an element either; it is a header entry of its own.
+    for_each_attribute(doc, |declaration| {
         if span_contains(&declaration.span, offset) {
             finder.best_match = Some(declaration_hover(&positions, bindings, declaration));
         }
@@ -175,16 +175,16 @@ pub fn hover_in(
     finder.best_match
 }
 
-/// The hover for a `::name` declaration: what the standard ones declare, and
+/// The hover for a `::name` attribute: what the standard ones declare, and
 /// what any other resolves to in `bindings`.
 fn declaration_hover(
     positions: &TextPositions<'_>,
     bindings: &Bindings,
-    declaration: &Declaration,
+    declaration: &Attribute,
 ) -> Hover {
     let span = declaration.span;
     let kind = bindings.classify_attribute_lenient(&declaration.name);
-    let args = declaration_args_view_in(declaration, bindings);
+    let args = attribute_args_view_in(declaration, bindings);
     let text_of = |keys: &[&str]| {
         args.as_ref()
             .and_then(|v| keys.iter().find_map(|key| v.get(key)))
@@ -201,19 +201,19 @@ fn declaration_hover(
             })
             .unwrap_or_else(|| "unknown".to_string())
     };
-    let value = if kind == ElementKind::Declaration(DeclKind::Kind) {
+    let value = if kind == ElementKind::Attribute(AttributeKind::Kind) {
         let declared_kind = text_of(&["kind"]);
         let mut desc = format!("**Document Kind**: `{declared_kind}`\n\n");
         desc.push_str(
             "Declares the document kind, and binds the blueprint and vocabulary that go with it.",
         );
         desc
-    } else if kind == ElementKind::Declaration(DeclKind::Blueprint) {
+    } else if kind == ElementKind::Attribute(AttributeKind::Blueprint) {
         let target_kind = text_of(&["target", "kind"]);
         let mut desc = format!("**Blueprint Archetype**: `{target_kind}`\n\n");
         desc.push_str("Defines the structure documents of this kind must have, and what `tomet new` instantiates.");
         desc
-    } else if kind == ElementKind::Declaration(DeclKind::Version) {
+    } else if kind == ElementKind::Attribute(AttributeKind::Version) {
         let declared_ver = args
             .as_ref()
             .and_then(|v| {
@@ -314,7 +314,7 @@ fn extract_table_aligns_from_args(args: Option<&TupleView<'_, '_>>) -> Vec<Strin
             Value::Scalar(Scalar::Text(s)) => {
                 return vec![s.clone(); 50];
             }
-            Value::Call(_, tuple) => {
+            Value::Constructor(_, tuple) => {
                 return tuple
                     .values()
                     .filter_map(Value::as_str)
@@ -322,9 +322,9 @@ fn extract_table_aligns_from_args(args: Option<&TupleView<'_, '_>>) -> Vec<Strin
                     .collect();
             }
             Value::Scalar(_)
-            | Value::Interp(_)
+            | Value::Expr(_)
             | Value::Hole(_)
-            | Value::TypeSeat(_)
+            | Value::TypeSlot(_)
             | Value::Element(_)
             | Value::Blocks(_) => {}
         }
@@ -451,7 +451,7 @@ fn table_hover(
     })
 }
 
-fn find_interp_in_tuple(tuple: &Tuple) -> Option<tomet_ast::InterpExpr> {
+fn find_interp_in_tuple(tuple: &Tuple) -> Option<tomet_ast::Expr> {
     for v in tuple.values() {
         if let Some(expr) = find_interp_in_value(v) {
             return Some(expr);
@@ -460,15 +460,15 @@ fn find_interp_in_tuple(tuple: &Tuple) -> Option<tomet_ast::InterpExpr> {
     None
 }
 
-fn find_interp_in_value(val: &Value) -> Option<tomet_ast::InterpExpr> {
+fn find_interp_in_value(val: &Value) -> Option<tomet_ast::Expr> {
     match val {
         Value::Scalar(Scalar::Text(s)) => {
             let trimmed = s.trim();
             if trimmed.starts_with('$')
-                && let Ok(parsed) = tomet_ast_parser::parse_file(trimmed)
+                && let Ok(parsed) = tomet_ast_parser::parse_document(trimmed)
             {
                 let mut found = None;
-                for_each_interpolation(&parsed, |interp| {
+                for_each_expr(&parsed, |interp| {
                     if found.is_none() {
                         found = Some(interp.expr.clone());
                     }
@@ -479,9 +479,9 @@ fn find_interp_in_value(val: &Value) -> Option<tomet_ast::InterpExpr> {
             }
             None
         }
-        Value::Interp(interp) => Some(interp.expr.clone()),
+        Value::Expr(interp) => Some(interp.expr.clone()),
         Value::Tuple(tuple) => find_interp_in_tuple(tuple),
-        Value::Call(_, tuple) => find_interp_in_tuple(tuple),
+        Value::Constructor(_, tuple) => find_interp_in_tuple(tuple),
         Value::Element(el) => {
             if let Some(args) = &el.data.args {
                 find_interp_in_tuple(args)
@@ -489,13 +489,13 @@ fn find_interp_in_value(val: &Value) -> Option<tomet_ast::InterpExpr> {
                 None
             }
         }
-        Value::Scalar(_) | Value::Hole(_) | Value::TypeSeat(_) | Value::Blocks(_) => None,
+        Value::Scalar(_) | Value::Hole(_) | Value::TypeSlot(_) | Value::Blocks(_) => None,
     }
 }
 
 fn macro_hover(
     positions: &TextPositions<'_>,
-    doc: &File,
+    doc: &Document,
     evaluate: Evaluate<'_>,
     el: &Element,
 ) -> Option<Hover> {
@@ -507,9 +507,9 @@ fn macro_hover(
 /// or why it does not.
 fn macro_result_hover(
     positions: &TextPositions<'_>,
-    doc: &File,
+    doc: &Document,
     evaluate: Evaluate<'_>,
-    expr: &InterpExpr,
+    expr: &Expr,
     span: Span,
 ) -> Hover {
     let md = match evaluate(doc, expr) {
@@ -547,8 +547,8 @@ fn is_web_url(s: &str) -> bool {
 /// The editor has the document and its settings and nothing else, so what
 /// reaches for another file fails and says so. A variable is at its `default`.
 fn evaluate_for_hover(
-    doc: &File,
-    expr: &tomet_ast::InterpExpr,
+    doc: &Document,
+    expr: &tomet_ast::Expr,
     config: &tomet_semantics::DocumentConfig,
 ) -> Result<EvalValue, tomet_expr::EvalError> {
     let here = "document.tmt";
@@ -599,7 +599,7 @@ fn render_value(value: &EvalValue) -> String {
         EvalValue::Function(_) => "function".to_string(),
         EvalValue::Namespace(_) => "namespace".to_string(),
         EvalValue::Type(ty) => ty.to_string(),
-        EvalValue::Call(name, args) => {
+        EvalValue::Constructor(name, args) => {
             let entries: Vec<String> = args
                 .entries()
                 .map(|e| match e.name() {

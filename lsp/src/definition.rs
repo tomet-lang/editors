@@ -1,11 +1,11 @@
 use lsp_types::{GotoDefinitionResponse, Location, Position, Uri};
 use tomet_ast::{
-    Block, Connect, Declaration, Element, File, Inline, InterpExpr, InterpExprKind, List, Value,
+    Attribute, Block, Connect, Document, Element, Expr, ExprKind, Inline, List, Value,
 };
 use tomet_scalar::Scalar;
 use tomet_semantics::TargetScheme;
 use tomet_span::Span;
-use tomet_tree::{for_each_element, for_each_interpolation};
+use tomet_tree::{for_each_element, for_each_expr};
 
 use crate::position::{TextPositions, span_contains};
 
@@ -29,7 +29,7 @@ pub(crate) enum Target {
     /// `ref:name`: a note, by its name.
     Note(String),
     /// An expression that comes to a document: `tmt("p")`, `ref("n")`.
-    Expression(InterpExpr),
+    Expression(Expr),
 }
 
 /// Provides Goto Definition target for reference links or interpolation
@@ -37,7 +37,7 @@ pub(crate) enum Target {
 /// document. One into another document needs the vault
 /// ([`Workspace::definition`](crate::Workspace::definition)).
 pub fn definition_for(text: &str, pos: Position, uri: &Uri) -> Option<GotoDefinitionResponse> {
-    let doc = tomet_ast_parser::parse_file(text).ok()?;
+    let doc = tomet_ast_parser::parse_document(text).ok()?;
     let positions = TextPositions::new(text);
     let Some(Reference::Id(target_id)) = reference_at(&doc, positions.offset(pos)) else {
         return None;
@@ -55,7 +55,7 @@ pub fn definition_for(text: &str, pos: Position, uri: &Uri) -> Option<GotoDefini
 }
 
 /// The reference the cursor is on, if it is on one.
-pub(crate) fn reference_at(doc: &File, offset: usize) -> Option<Reference> {
+pub(crate) fn reference_at(doc: &Document, offset: usize) -> Option<Reference> {
     struct Finder {
         offset: usize,
         found: Option<Reference>,
@@ -78,9 +78,9 @@ pub(crate) fn reference_at(doc: &File, offset: usize) -> Option<Reference> {
         found: None,
     };
     for_each_element(doc, |el| finder.visit(el));
-    // An interpolation is not an element, so the walk above never meets it.
+    // An expression is not an element, so the walk above never meets it.
     // It is a leaf, hence inside every element around it, and wins over them.
-    for_each_interpolation(doc, |interp| {
+    for_each_expr(doc, |interp| {
         if span_contains(&interp.span, offset)
             && let Some(reference) = reference_in_expression(&interp.expr, offset)
         {
@@ -131,7 +131,7 @@ fn reference_in(el: &Element) -> Option<Reference> {
 
 /// What the expression `expr` refers to at `offset`: the narrowest reference
 /// the cursor is on, or the first when it is on none.
-fn reference_in_expression(expr: &InterpExpr, offset: usize) -> Option<Reference> {
+fn reference_in_expression(expr: &Expr, offset: usize) -> Option<Reference> {
     let mut found = Vec::new();
     references_in(expr, &mut found);
     let narrowest = found
@@ -153,11 +153,11 @@ fn split_anchor(rest: &str) -> (&str, Option<String>) {
 }
 
 /// Every reference in `expr`, with where it is written.
-fn references_in(expr: &InterpExpr, out: &mut Vec<(Span, Reference)>) {
+fn references_in(expr: &Expr, out: &mut Vec<(Span, Reference)>) {
     match &expr.kind {
-        InterpExprKind::Id(id) => out.push((expr.span, Reference::Id(id.clone()))),
-        InterpExprKind::DocId { doc, id } => {
-            if matches!(&doc.kind, InterpExprKind::Identifier(name) if name == "self") {
+        ExprKind::Id(id) => out.push((expr.span, Reference::Id(id.clone()))),
+        ExprKind::DocId { doc, id } => {
+            if matches!(&doc.kind, ExprKind::Identifier(name) if name == "self") {
                 out.push((expr.span, Reference::Id(id.clone())));
             } else {
                 out.push((
@@ -170,8 +170,8 @@ fn references_in(expr: &InterpExpr, out: &mut Vec<(Span, Reference)>) {
                 references_in(doc, out);
             }
         }
-        InterpExprKind::Call { callee, args } => {
-            if matches!(&callee.kind, InterpExprKind::Identifier(name) if name == "tmt" || name == "ref")
+        ExprKind::Call { callee, args } => {
+            if matches!(&callee.kind, ExprKind::Identifier(name) if name == "tmt" || name == "ref")
             {
                 out.push((
                     expr.span,
@@ -187,28 +187,26 @@ fn references_in(expr: &InterpExpr, out: &mut Vec<(Span, Reference)>) {
                 references_in(arg, out);
             }
         }
-        InterpExprKind::Member { object, .. } | InterpExprKind::Connect { object, .. } => {
+        ExprKind::Member { object, .. } | ExprKind::Connect { object, .. } => {
             references_in(object, out)
         }
-        InterpExprKind::NamedArg { value, .. } => references_in(value, out),
-        InterpExprKind::Binary { lhs, rhs, .. } => {
+        ExprKind::NamedArg { value, .. } => references_in(value, out),
+        ExprKind::Binary { lhs, rhs, .. } => {
             references_in(lhs, out);
             references_in(rhs, out);
         }
-        InterpExprKind::Group(inner) => references_in(inner, out),
-        InterpExprKind::Seq(items) => {
+        ExprKind::Group(inner) => references_in(inner, out),
+        ExprKind::Seq(items) => {
             for item in items {
                 references_in(item, out);
             }
         }
-        InterpExprKind::Lambda { body, .. } => references_in(body, out),
-        InterpExprKind::Identifier(_)
-        | InterpExprKind::Literal(_)
-        | InterpExprKind::Addr { .. } => {}
+        ExprKind::Lambda { body, .. } => references_in(body, out),
+        ExprKind::Identifier(_) | ExprKind::Literal(_) | ExprKind::Addr { .. } => {}
     }
 }
 
-pub(crate) fn find_def_in_file(file: &File, target_id: &str) -> Option<Span> {
+pub(crate) fn find_def_in_file(file: &Document, target_id: &str) -> Option<Span> {
     for decl in &file.header {
         if let Some(span) = find_def_in_declaration(decl, target_id) {
             return Some(span);
@@ -217,7 +215,7 @@ pub(crate) fn find_def_in_file(file: &File, target_id: &str) -> Option<Span> {
     find_def_in_blocks(&file.body, target_id)
 }
 
-fn find_def_in_declaration(declaration: &Declaration, target_id: &str) -> Option<Span> {
+fn find_def_in_declaration(declaration: &Attribute, target_id: &str) -> Option<Span> {
     if declaration.id.as_ref().is_some_and(|id| id.0 == target_id) {
         return Some(declaration.span);
     }
@@ -264,7 +262,7 @@ pub(crate) fn find_def_in_blocks(blocks: &[Block], target_id: &str) -> Option<Sp
                     return Some(span);
                 }
             }
-            Block::Interp(_) | Block::Hole(_) | Block::TypeSeat(_) => {}
+            Block::Expr(_) | Block::Hole(_) | Block::TypeSlot(_) => {}
         }
     }
     None

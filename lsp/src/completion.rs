@@ -1,5 +1,6 @@
 use lsp_types::{CompletionItem, CompletionItemKind, Position, Uri};
-use tomet_semantics::{ElementKind, Shape, builtin_kinds};
+use tomet_ast::Placement;
+use tomet_semantics::{ElementKind, builtin_kinds};
 
 use crate::position::{get_line_prefix, uri_to_file_path};
 
@@ -8,9 +9,9 @@ pub fn completions_for(text: &str, pos: Position) -> Vec<CompletionItem> {
     completions_for_with_uri(text, pos, None)
 }
 
-/// Whether a built-in is a declaration about the document (`::name`): which table it is in.
+/// Whether a built-in is an attribute about the document (`::name`): which table it is in.
 fn is_declaration(kind: &ElementKind) -> bool {
-    matches!(kind, ElementKind::Declaration(_))
+    matches!(kind, ElementKind::Attribute(_))
 }
 
 /// Provides autocompletion items with document URI awareness for path completions.
@@ -323,17 +324,17 @@ fn file_extension_detail(name: &str) -> String {
     }
 }
 
-/// The shape a built-in kind must take, or `None` when either is legal.
-fn shape_of(kind: &ElementKind) -> Option<Shape> {
-    tomet_semantics::required_shape(kind)
+/// The placement a built-in kind must take, or `None` when either is legal.
+fn shape_of(kind: &ElementKind) -> Option<Placement> {
+    tomet_semantics::required_placement(kind)
 }
 
 /// Completion detail for a built-in: its description, plus where it may
 /// be placed when only one placement is legal.
 fn detail_for(name: &str, kind: &ElementKind) -> String {
     match shape_of(kind) {
-        Some(Shape::Block) => format!("{} (block)", describe_kind(name)),
-        Some(Shape::Inline) => format!("{} (inline)", describe_kind(name)),
+        Some(Placement::Block) => format!("{} (block)", describe_kind(name)),
+        Some(Placement::Inline) => format!("{} (inline)", describe_kind(name)),
         None => describe_kind(name).to_string(),
     }
 }
