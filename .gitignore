@@ -17,7 +17,6 @@ target/
 .cargo/config.toml
 .idea/
 .zed/
-.vscode/
 *.swp
 *~
 
