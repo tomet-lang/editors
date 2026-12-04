@@ -1,0 +1,12 @@
+::kind(shelf)
+
+book {
+  title: "editors docs"
+  lang:  en
+  dest:  dist
+}
+
+build {
+  base:  "/editors"
+  kinds: ("*", "!config", "!index", "!blueprint", "!vocabulary")
+}

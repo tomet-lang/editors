@@ -1,0 +1,9 @@
+packages {
+  editors {
+    tag_prefix: v
+    version_files: (
+      (path: "nix/pkgs/tomet-lsp.nix", pattern: [version = "<?version(version)>";])
+    )
+    changelog {
+      blueprint: "tmtroot/schema/changelog.blueprint.tmt"
+} } }
