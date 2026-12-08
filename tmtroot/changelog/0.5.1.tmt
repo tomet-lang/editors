@@ -1,0 +1,26 @@
+::kind(changelog)
+
+::id(changelog-0-5-1)
+
+::export(type: commonmark, path: docs/changelog/0.5.1.md)
+
+::meta(
+  lang: en
+)
+
+@comment[Generated from tmtroot/changelog/0.5.1.tmt. Edit that, then `tomet-convert .`.]
+
+=[ 0.5.1 ]
+
+Released on 2026-12-08.
+
+==[ Features ]
+
+- @strong[tomet]: follow tomet v0.6.0
+- take the language server and the editor support from tomet
+
+==[ Other ]
+
+- format workspace
+- take the editor development settings from tomet
+- @strong[deps]: follow tomet d7376740 and export with tomet-convert

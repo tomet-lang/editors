@@ -1317,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-lsp"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "cotomet",
@@ -1619,7 +1619,7 @@ dependencies = [
 
 [[package]]
 name = "tomet-zed"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "zed_extension_api",
 ]
