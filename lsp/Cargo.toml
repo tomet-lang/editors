@@ -17,9 +17,9 @@ cotomet-eval      = { workspace = true }
 tomet-address     = { workspace = true }
 tomet-ast         = { workspace = true }
 tomet-ast-parser  = { workspace = true }
+tomet-attribute   = { workspace = true }
 tomet-cst         = { workspace = true }
 tomet-cst-parser  = { workspace = true }
-tomet-attribute   = { workspace = true }
 tomet-eval        = { workspace = true }
 tomet-expr        = { workspace = true }
 tomet-formatter   = { workspace = true }
